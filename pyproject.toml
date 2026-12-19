@@ -1,0 +1,55 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "credit-agreement-rag"
+version = "0.1.0"
+description = "Question answering over a real, heavily amended private credit agreement, with an eval that measures where plain RAG breaks."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=2.23.0",
+    "beautifulsoup4>=4.15.0",
+    "fastembed>=0.10.0",
+    "httpx2>=2.18.1",
+    "lxml>=6.2.1",
+    "numpy>=2.5.5",
+    "openpyxl>=3.1.5",
+    "pydantic>=2.14.4",
+    "pydantic-evals>=2.83.0",
+    "pydantic-settings>=2.16.4",
+    "structlog>=26.1.0",
+]
+
+[project.scripts]
+cra = "credit_agreement_rag.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "ruff==0.17.8",
+    "ty==1.5.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/credit_agreement_rag"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "ASYNC", "RUF"]
+
+[tool.ty.environment]
+python-version = "3.12"
