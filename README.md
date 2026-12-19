@@ -24,6 +24,10 @@ A plain search-and-answer pipeline can't tell a struck-out interest margin from 
 | gitleaks / zizmor | 8.30.1 / 1.33.1 | Block committed secrets; audit the CI workflow itself |
 | beads (`bd`) | 1.4.0 | One issue per build phase, so `bd ready` shows what's next |
 
+## The eval set
+
+`evals/questions.jsonl` holds 36 questions about the loan, each with a gold answer, a difficulty (13 easy, 8 medium, 15 hard), an answer type (20 whose answer never changed, 13 whose answer changed across amendments, 3 the documents can't answer), the source document and section, and a verbatim quote. It is converted from `evals/source/quantum_eval_questions_v2.xlsx` by `scripts/convert_eval_xlsx.py`, which also lists the filings a correct citation may come from.
+
 ## Status
 
 In progress. v1 is built in eight phases, one pull request each. This README grows with them: how it works, setup and usage, and the baseline score table arrive as their phases land.
