@@ -59,6 +59,16 @@ uv run cra index
 
 This parses every downloaded filing into text blocks, cuts them into 400-word chunks with 60 words of overlap, embeds each chunk on your CPU with nomic-embed-text-v1.5 (the first run downloads the model, about 0.52 GB) and saves the vectors to `data/index/`. It prints the words and chunks per filing. v1 keeps struck redline text on purpose; see "Why this exists".
 
+### Ask a question
+
+`cra ask` calls Claude, which is billed to your Anthropic account. Sign in once with `ant auth login`, or set `ANTHROPIC_API_KEY`.
+
+```bash
+uv run cra ask "What is the current Maturity Date?"
+```
+
+It embeds the question, retrieves the top 8 chunks and sends them to Claude Opus 5.5, which must return a structured answer that cites the chunk ids it used, or say the documents don't contain the answer. The command prints the answer, each citation's document, date and section, the retrieved chunk ids, and which model served the answer (a declined request is rerun on Anthropic's fallback model in the same call).
+
 ## Development
 
 ```bash
