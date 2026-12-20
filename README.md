@@ -51,6 +51,14 @@ uv run python scripts/download_edgar.py
 
 The script stays at 5 requests a second (SEC's limit is 10), retries rate limits and server errors, and stops at the first file that is not the expected exhibit. It saves `data/raw/<id>.htm` and records each file's sha256 in `corpus/manifest.lock.json`, so anyone can confirm they have the same bytes. Re-running skips files that already match; `--force` refetches them.
 
+### Build the index
+
+```bash
+uv run cra index
+```
+
+This parses every downloaded filing into text blocks, cuts them into 400-word chunks with 60 words of overlap, embeds each chunk on your CPU with nomic-embed-text-v1.5 (the first run downloads the model, about 0.52 GB) and saves the vectors to `data/index/`. It prints the words and chunks per filing. v1 keeps struck redline text on purpose; see "Why this exists".
+
 ## Development
 
 ```bash
