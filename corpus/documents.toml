@@ -1,0 +1,181 @@
+# The 19 Quantum Corp term loan filings on SEC EDGAR (CIK 709283), in date order.
+#
+# URL: https://www.sec.gov/Archives/edgar/data/709283/<accession without dashes>/<filename>
+# expect_text must appear in the file's visible text (case and whitespace ignored); it catches
+# a wrong exhibit. The Seventh and Eighth file mappings were marked uncertain in the
+# 2026-12-17 research, so their checks matter most. The expect_text phrases were chosen from
+# the documents' titles and have not been checked against the downloaded files.
+#
+# Not on EDGAR, so not in the corpus: Second Extension, Limited Waiver and Consent
+# (2025-08-13). Eval question Q35 depends on that.
+
+[[documents]]
+id = "base"
+title = "Term Loan Credit and Security Agreement"
+doc_date = 2021-08-05
+accession = "0000709283-21-000041"
+filename = "a101quantum-termloancredit.htm"
+has_conformed_copy = false
+expect_text = "term loan credit and security agreement"
+
+[[documents]]
+id = "a01"
+title = "First Amendment"
+doc_date = 2021-09-30
+accession = "0000709283-21-000071"
+filename = "quantum-8xkex102xfirstamen.htm"
+has_conformed_copy = false
+expect_text = "first amendment"
+
+[[documents]]
+id = "a02"
+title = "Second Amendment"
+doc_date = 2022-03-15
+accession = "0001193125-22-077908"
+filename = "d361445dex102.htm"
+has_conformed_copy = false
+expect_text = "second amendment"
+
+[[documents]]
+id = "a03"
+title = "Third Amendment (conformed redline)"
+doc_date = 2022-04-25
+accession = "0000709283-22-000007"
+filename = "quantum-ex102to8xkxthirdam.htm"
+has_conformed_copy = true
+expect_text = "third amendment"
+
+[[documents]]
+id = "a04"
+title = "Fourth Amendment (conformed copy)"
+doc_date = 2023-06-01
+accession = "0000709283-23-000012"
+filename = "termloanfourthamendto.htm"
+has_conformed_copy = true
+expect_text = "fourth amendment"
+
+[[documents]]
+id = "waiver"
+title = "Waiver"
+doc_date = 2023-11-10
+accession = "0001193125-23-276056"
+filename = "d81462dex101.htm"
+has_conformed_copy = false
+expect_text = "waiver"
+
+[[documents]]
+id = "a05"
+title = "Fifth Amendment and Waiver"
+doc_date = 2024-02-14
+accession = "0001193125-24-039984"
+filename = "d766314dex101.htm"
+has_conformed_copy = false
+expect_text = "fifth amendment"
+
+[[documents]]
+id = "a06"
+title = "Sixth Amendment"
+doc_date = 2024-03-22
+accession = "0001193125-24-076507"
+filename = "d818125dex101.htm"
+has_conformed_copy = false
+expect_text = "sixth amendment"
+
+[[documents]]
+id = "a07"
+title = "Seventh Amendment and Waiver"
+doc_date = 2024-05-15
+accession = "0000709283-25-000027"
+filename = "quantum-ex1052toform10xkte.htm"
+has_conformed_copy = false
+expect_text = "seventh amendment"
+
+[[documents]]
+id = "a08"
+title = "Eighth Amendment and Waiver"
+doc_date = 2024-05-24
+accession = "0001193125-24-149195"
+filename = "d836470dex101.htm"
+has_conformed_copy = false
+expect_text = "eighth amendment"
+
+[[documents]]
+id = "a09"
+title = "Ninth Amendment"
+doc_date = 2024-07-11
+accession = "0001193125-24-178588"
+filename = "d860699dex101.htm"
+has_conformed_copy = false
+expect_text = "ninth amendment"
+
+[[documents]]
+id = "a10"
+title = "Tenth Amendment (conformed copy)"
+doc_date = 2024-08-13
+accession = "0001193125-24-200315"
+filename = "d838107dex101.htm"
+has_conformed_copy = true
+expect_text = "tenth amendment"
+
+[[documents]]
+id = "a11"
+title = "Eleventh Amendment"
+doc_date = 2024-10-28
+accession = "0000709283-25-000003"
+filename = "quantum-ex101toform10xqq3f.htm"
+has_conformed_copy = false
+expect_text = "eleventh amendment"
+
+[[documents]]
+id = "a12"
+title = "Twelfth Amendment and Waiver"
+doc_date = 2025-01-27
+accession = "0001628280-25-002693"
+filename = "exhibit102-8xk.htm"
+has_conformed_copy = false
+expect_text = "twelfth amendment"
+
+[[documents]]
+id = "agency"
+title = "Agency Resignation, Appointment and Assumption Agreement"
+doc_date = 2025-04-21
+accession = "0000709283-25-000058"
+filename = "quantum-ex108to10xqaagency.htm"
+has_conformed_copy = false
+expect_text = "resignation, appointment and assumption"
+
+[[documents]]
+id = "a13"
+title = "Thirteenth Amendment"
+doc_date = 2025-05-05
+accession = "0000709283-25-000058"
+filename = "quantum-ex106to10xqathirte.htm"
+has_conformed_copy = false
+expect_text = "thirteenth amendment"
+
+[[documents]]
+id = "a14"
+title = "Fourteenth Amendment"
+doc_date = 2025-06-12
+accession = "0000709283-25-000058"
+filename = "quantum-ex107to10xqafourte.htm"
+has_conformed_copy = false
+expect_text = "fourteenth amendment"
+
+[[documents]]
+id = "a15"
+title = "Fifteenth Amendment (conformed redline)"
+doc_date = 2025-09-23
+accession = "0001193125-25-212374"
+filename = "d12850dex102.htm"
+has_conformed_copy = true
+expect_text = "fifteenth amendment"
+
+[[documents]]
+id = "a16"
+title = "Sixteenth Amendment (conformed redline, Conversion Agreement, Warrant)"
+doc_date = 2026-06-01
+accession = "0001193125-26-252718"
+filename = "d35173dex102.htm"
+has_conformed_copy = true
+expect_text = "sixteenth amendment"

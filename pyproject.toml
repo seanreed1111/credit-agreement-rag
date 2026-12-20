@@ -50,6 +50,9 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "ASYNC", "RUF"]
+# Local file reads and writes here are small (a few MB at most) and sequential, so
+# blocking pathlib calls inside async functions are acceptable.
+ignore = ["ASYNC240"]
 
 [tool.ty.environment]
 python-version = "3.12"

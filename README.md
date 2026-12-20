@@ -28,6 +28,25 @@ A plain search-and-answer pipeline can't tell a struck-out interest margin from 
 
 In progress. v1 is built in eight phases, one pull request each. This README grows with them: how it works, setup and usage, and the baseline score table arrive as their phases land.
 
+## Setup
+
+You need [uv](https://docs.astral.sh/uv/) and Python 3.12 or newer.
+
+```bash
+uv sync
+```
+
+### Get the filings
+
+The 19 filings are listed in `corpus/documents.toml` and are not stored in this repo. SEC asks every client to identify itself, so set a User-Agent with your contact details, then download:
+
+```bash
+export EDGAR_USER_AGENT="credit-agreement-rag/0.1 Your Name you@example.com"
+uv run python scripts/download_edgar.py
+```
+
+The script stays at 5 requests a second (SEC's limit is 10), retries rate limits and server errors, and stops at the first file that is not the expected exhibit. It saves `data/raw/<id>.htm` and records each file's sha256 in `corpus/manifest.lock.json`, so anyone can confirm they have the same bytes. Re-running skips files that already match; `--force` refetches them.
+
 ## Development
 
 ```bash
