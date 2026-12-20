@@ -1,0 +1,45 @@
+# credit-agreement-rag
+
+A question-answering system over a real, heavily amended private credit agreement, with an eval that measures where plain RAG breaks.
+
+## Why this exists
+
+Private credit loans are not signed once and left alone. The Quantum Corp term loan used here was signed in August 2021 and amended sixteen times by June 2026, plus waivers and a change of agent. To know what the loan says today, a lender reads the latest "conformed copy": the full agreement with every deleted word struck through and every new word inserted, all in one marked-up document. Older filings still say the old thing.
+
+A plain search-and-answer pipeline can't tell a struck-out interest margin from the current one, or the original maturity date from the extended one. This project builds that plain pipeline on purpose, scores it on 36 questions with known answers, and reports where it fails, so each later version can show a measured improvement instead of a claim.
+
+## Tech stack at a glance
+
+| Piece | Version | Why it's here |
+|---|---|---|
+| Python | 3.13 (3.12+ supported), managed with uv | Fast, locked, reproducible installs |
+| Claude Opus 5.5 (`anthropic` SDK) | 2.23.0 | Answers from retrieved excerpts with chunk citations, and grades answers in the eval (planned, phase 5 and 6) |
+| fastembed + nomic-embed-text-v1.5 | 0.10.0 | Free local embeddings on a laptop CPU, no API key (planned, phase 4) |
+| numpy | 2.5.5 | Brute-force vector search over about 2,000 chunks in milliseconds (planned, phase 4) |
+| beautifulsoup4 + lxml | 4.15.0 / 6.2.1 | Turns SEC EDGAR HTML exhibits into text blocks (planned, phase 3) |
+| httpx2 | 2.18.1 | Async, rate-limited download of the 19 filings from EDGAR (planned, phase 1) |
+| pydantic / pydantic-settings | 2.14.4 / 2.16.4 | Typed data models, `CRA_*` settings and the `cra` command line |
+| pydantic-evals | 2.83.0 | Runs the 36-question eval and aggregates scores (planned, phase 6) |
+| ruff / ty / pytest | 0.17.8 / 1.5.0 / 9.2.0 | Lint and format, type checks, tests |
+| gitleaks / zizmor | 8.30.1 / 1.33.1 | Block committed secrets; audit the CI workflow itself |
+| beads (`bd`) | 1.4.0 | One issue per build phase, so `bd ready` shows what's next |
+
+## Status
+
+In progress. v1 is built in eight phases, one pull request each. This README grows with them: how it works, setup and usage, and the baseline score table arrive as their phases land.
+
+## Development
+
+```bash
+uv sync
+uv run pytest -q
+uv run ruff check && uv run ruff format --check
+uv run ty check
+uvx pre-commit@4.7.0 install   # gitleaks on every commit
+```
+
+CI runs ruff, ty, pytest, gitleaks and zizmor on every pull request. Fake secrets in tests must contain `FAKEFAKEFAKE`; `.gitleaks.toml` allows only those.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The SEC filings this project reads are public records and are not stored in this repo.

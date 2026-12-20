@@ -1,0 +1,127 @@
+# Lint, types, tests, secret scanning and workflow auditing on every pull request and every
+# push. Never add pull_request_target here. Actions are pinned to full commit SHAs, with the
+# release in a comment; update pins on purpose, not by tag. No job calls Claude, downloads
+# filings from sec.gov or downloads the embedding model: tests use fixtures and fakes.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.14.0"
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb" # gitleaks_8.30.1_linux_x64.tar.gz
+
+jobs:
+  ruff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - run: uv sync --locked
+      - name: ruff check
+        run: uv run ruff check --output-format=github
+      - name: ruff format --check
+        run: uv run ruff format --check
+
+  ty:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - run: uv sync --locked
+      - run: uv run ty check --output-format github
+
+  pytest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - run: uv sync --locked
+      - run: uv run pytest -q
+
+  # gitleaks over the full history and the checked-out tree, with .gitleaks.toml (only
+  # values containing FAKEFAKEFAKE are allowlisted). The binary is pinned by version and
+  # SHA-256 from that release's checksums file.
+  gitleaks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$tarball" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$tarball"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" version
+      - name: Check the rules on sample keys
+        # Real-looking keys are made up at run time, so no key-shaped text is ever committed.
+        run: |
+          sample="$RUNNER_TEMP/gitleaks-samples"
+          mkdir -p "$sample/real" "$sample/fake"
+          rand() { openssl rand -base64 96 | tr -dc 'A-Za-z0-9' | cut -c "1-$1"; }
+          printf 'ANTHROPIC_API_KEY=sk-ant-api03-%s\n' "$(rand 48)" > "$sample/real/anthropic.env"
+          printf 'key = "sk-%s"  # FAKEFAKEFAKE\n' "$(rand 32)" > "$sample/real/marker_on_line.py"
+          printf 'ANTHROPIC_API_KEY=sk-ant-FAKEFAKEFAKE-%s\n' "$(rand 32)" > "$sample/fake/fake_key.env"
+          scan() { "$RUNNER_TEMP/gitleaks" dir --config .gitleaks.toml --no-banner --redact \
+            --exit-code 0 --report-format json --report-path "$2" "$1"; }
+          scan "$sample/real" "$RUNNER_TEMP/real.json"
+          scan "$sample/fake" "$RUNNER_TEMP/fake.json"
+          for f in anthropic.env marker_on_line.py; do
+            jq -e --arg f "$f" 'any(.[]; .File | endswith($f))' "$RUNNER_TEMP/real.json" >/dev/null \
+              || { echo "::error::gitleaks missed the real-looking key in $f"; exit 1; }
+          done
+          jq -e 'length == 0' "$RUNNER_TEMP/fake.json" >/dev/null \
+            || { echo "::error::gitleaks flagged a FAKEFAKEFAKE key"; exit 1; }
+      - name: Scan history
+        run: '"$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --log-opts="--all" --redact --verbose --no-banner .'
+      - name: Scan the checked-out tree
+        run: '"$RUNNER_TEMP/gitleaks" dir --config .gitleaks.toml --redact --verbose --no-banner .'
+
+  # zizmor audits every workflow for risky patterns: pull_request_target, template
+  # injection, unpinned actions, persisted checkout credentials, broad permissions.
+  zizmor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: "1.33.1"
+          advanced-security: false
+          annotations: true
