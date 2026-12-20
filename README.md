@@ -13,24 +13,38 @@ A plain search-and-answer pipeline can't tell a struck-out interest margin from 
 | Piece | Version | Why it's here |
 |---|---|---|
 | Python | 3.13 (3.12+ supported), managed with uv | Fast, locked, reproducible installs |
-| Claude Opus 5.5 (`anthropic` SDK) | 2.23.0 | Answers from retrieved excerpts with chunk citations, and grades answers in the eval (planned, phase 5 and 6) |
-| fastembed + nomic-embed-text-v1.5 | 0.10.0 | Free local embeddings on a laptop CPU, no API key (planned, phase 4) |
-| numpy | 2.5.5 | Brute-force vector search over about 2,000 chunks in milliseconds (planned, phase 4) |
-| beautifulsoup4 + lxml | 4.15.0 / 6.2.1 | Turns SEC EDGAR HTML exhibits into text blocks (planned, phase 3) |
-| httpx2 | 2.18.1 | Async, rate-limited download of the 19 filings from EDGAR (planned, phase 1) |
+| Claude Opus 5.5 (`anthropic` SDK) | 2.23.0 | Answers from retrieved excerpts with chunk citations, and grades answers in the eval |
+| fastembed + nomic-embed-text-v1.5 | 0.10.0 | Free local embeddings on a laptop CPU, no API key |
+| numpy | 2.5.5 | Brute-force vector search over an estimated 2,000 chunks in milliseconds |
+| beautifulsoup4 + lxml | 4.15.0 / 6.2.1 | Turns SEC EDGAR HTML exhibits into text blocks |
+| httpx2 | 2.18.1 | Async, rate-limited download of the 19 filings from EDGAR |
 | pydantic / pydantic-settings | 2.14.4 / 2.16.4 | Typed data models, `CRA_*` settings and the `cra` command line |
-| pydantic-evals | 2.83.0 | Runs the 36-question eval and aggregates scores (planned, phase 6) |
+| pydantic-evals | 2.83.0 | Runs the 36-question eval and aggregates scores |
 | ruff / ty / pytest | 0.17.8 / 1.5.0 / 9.2.0 | Lint and format, type checks, tests |
 | gitleaks / zizmor | 8.30.1 / 1.33.1 | Block committed secrets; audit the CI workflow itself |
 | beads (`bd`) | 1.4.0 | One issue per build phase, so `bd ready` shows what's next |
 
+## How it works
+
+```mermaid
+flowchart LR
+  edgar([SEC EDGAR]) -->|download_edgar.py, run once| raw[(data/raw: 19 filings)]
+  raw -->|cra index| parse[parse HTML to blocks] --> chunk[400-word chunks + header] --> embed[nomic-embed-text-v1.5 on CPU] --> idx[(data/index)]
+  q([question]) --> qe[embed question] --> top[top 8 chunks] --> claude[Claude Opus 5.5: answer + chunk citations]
+  idx --> top
+  claude --> ask([cra ask: printed answer])
+  claude --> judge[Claude judge vs gold answer + exact quote checks] --> report([cra eval: JSON + Markdown report])
+```
+
+- **Index** (once, free): every filing is parsed into text blocks, cut into overlapping 400-word chunks with a `[document | date | section]` header, embedded locally and saved.
+- **Ask**: the question is embedded, the 8 closest chunks are sent to Claude as tagged excerpts, and Claude returns an answer with the chunk ids it relied on, or says the documents don't contain it.
+- **Eval**: the same path runs for all 36 questions; a Claude judge grades each answer against the gold answer, and exact-quote checks score retrieval and citations separately, so a miss can be traced to retrieval or to the answer.
+
+Each stage sits behind a small `typing.Protocol` (`Parser`, `Chunker`, `Embedder`, `VectorStore`, `Answerer`, `Judge`), so v2 can swap one piece and measure the difference.
+
 ## The eval set
 
 `evals/questions.jsonl` holds 36 questions about the loan, each with a gold answer, a difficulty (13 easy, 8 medium, 15 hard), an answer type (20 whose answer never changed, 13 whose answer changed across amendments, 3 the documents can't answer), the source document and section, and a verbatim quote. It is converted from `evals/source/quantum_eval_questions_v2.xlsx` by `scripts/convert_eval_xlsx.py`, which also lists the filings a correct citation may come from.
-
-## Status
-
-In progress. v1 is built in eight phases, one pull request each. This README grows with them: how it works, setup and usage, and the baseline score table arrive as their phases land.
 
 ## Setup
 
@@ -68,6 +82,26 @@ uv run cra ask "What is the current Maturity Date?"
 ```
 
 It embeds the question, retrieves the top 8 chunks and sends them to Claude Opus 5.5, which must return a structured answer that cites the chunk ids it used, or say the documents don't contain the answer. The command prints the answer, each citation's document, date and section, the retrieved chunk ids, and which model served the answer (a declined request is rerun on Anthropic's fallback model in the same call).
+
+### Run the eval
+
+`cra eval` calls Claude for every answer and every grade. A full run is estimated at about $2.60 and 5 minutes at concurrency 4; the report replaces those estimates with measured tokens and cost.
+
+```bash
+uv run cra eval                    # all 36 questions
+uv run cra eval --ids Q01,Q23      # a cheap subset while iterating
+uv run cra eval --repeats 3        # every question 3 times, reporting means (3x the cost)
+```
+
+It writes `evals/results/<UTC timestamp>-<commit>.json` (every answer, citation, score, token count, latency and the model that served it) and a `.md` summary: overall accuracy, then accuracy, retrieval hit and citation hit by difficulty and by answer type, abstentions, refusals and cost.
+
+## Baseline
+
+Planned: the first full run will be committed as `evals/results/baseline-v1.json` and its score table will go here. The expectation, not a target: easy questions whose answer never changed should mostly pass, while changed answers and the redline questions (Q23, Q25, Q26, Q27) should mostly fail. That gap is what v2 is for.
+
+### Configuration
+
+Settings come from `CRA_*` environment variables or a `.env` file: `CRA_DATA_DIR` (`data`), `CRA_EMBEDDING_MODEL` (`nomic-ai/nomic-embed-text-v1.5`), `CRA_CHUNK_WORDS` (`400`), `CRA_CHUNK_OVERLAP_WORDS` (`60`), `CRA_TOP_K` (`8`), `CRA_ANSWER_MODEL` (`claude-opus-5-5`), `CRA_ANSWER_EFFORT` (`medium`), `CRA_JUDGE_MODEL` (`claude-opus-5-5`), `CRA_JUDGE_EFFORT` (`low`), `CRA_EVAL_MAX_CONCURRENCY` (`4`), and the prices used for the cost line, `CRA_PRICE_INPUT_PER_MTOK` (`4.0`) and `CRA_PRICE_OUTPUT_PER_MTOK` (`20.0`). Changing the embedding model or chunk sizes means re-running `cra index`; the saved index refuses to load otherwise.
 
 ## Development
 

@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     judge_model: str = "claude-opus-5-5"
     judge_effort: str = "low"
     eval_max_concurrency: int = 4
+    # Claude Opus 5.5 list prices per million tokens as of 2026-11-03, used only for the cost
+    # line in eval reports. Applied to answer and judge calls alike.
+    price_input_per_mtok: float = 4.0
+    price_output_per_mtok: float = 20.0
 
     @property
     def raw_dir(self) -> Path:

@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pydantic_settings import CliApp, CliPositionalArg, CliSubCommand
 
 from credit_agreement_rag.answering import ClaudeAnswerer
 from credit_agreement_rag.chunking import FixedWindowChunker
 from credit_agreement_rag.corpus import DEFAULT_LOCK, DEFAULT_MANIFEST, load_manifest
 from credit_agreement_rag.embedding import FastEmbedEmbedder
+from credit_agreement_rag.evalset import DEFAULT_QUESTIONS, load_questions
+from credit_agreement_rag.evaluation import EvalConfig, run_eval, summary_markdown, write_results
+from credit_agreement_rag.judging import ClaudeJudge
 from credit_agreement_rag.models import AnswerResult, ScoredChunk
 from credit_agreement_rag.parsing import HtmlParser
 from credit_agreement_rag.pipeline import CorpusError, IndexStats, build_index, index_meta, retrieve
@@ -129,11 +133,53 @@ class AskCmd(BaseModel):
         print(format_answer(result, hits))
 
 
+RESULTS_DIR = Path("evals/results")
+
+
+class EvalCmd(BaseModel):
+    """Run the 36-question eval and write evals/results/. Calls Claude (billed)."""
+
+    repeats: int = Field(1, ge=1, description="run every question N times and report means")
+    ids: list[str] | None = Field(None, description="only these questions, e.g. Q01,Q23")
+
+    async def cli_cmd(self) -> None:
+        settings = Settings()
+        try:
+            questions = load_questions(DEFAULT_QUESTIONS, ids=self.ids)
+        except ValueError as exc:
+            _fail(str(exc))
+            return
+        embedder, store = await load_index(settings)
+        client = make_anthropic_client()
+        config = EvalConfig(
+            top_k=settings.top_k,
+            max_concurrency=settings.eval_max_concurrency,
+            repeats=self.repeats,
+            price_input_per_mtok=settings.price_input_per_mtok,
+            price_output_per_mtok=settings.price_output_per_mtok,
+            settings=settings.model_dump(mode="json"),
+        )
+        run = await run_eval(
+            questions,
+            embedder=embedder,
+            store=store,
+            answerer=ClaudeAnswerer(
+                client, model=settings.answer_model, effort=settings.answer_effort
+            ),
+            judge=ClaudeJudge(client, model=settings.judge_model, effort=settings.judge_effort),
+            config=config,
+        )
+        json_path, md_path = write_results(run, RESULTS_DIR)
+        print(summary_markdown(run).split("## Per question")[0].rstrip())
+        print(f"\nWrote {json_path} and {md_path}")
+
+
 class Cra(BaseModel):
     """Question answering over the Quantum Corp term loan filings."""
 
     index: CliSubCommand[IndexCmd]
     ask: CliSubCommand[AskCmd]
+    eval: CliSubCommand[EvalCmd]
 
     def cli_cmd(self) -> None:
         CliApp.run_subcommand(self)
