@@ -16,12 +16,14 @@ from credit_agreement_rag.evalset import EvalQuestion
 from credit_agreement_rag.evaluation import (
     EvalConfig,
     eastern_label,
+    expected_docs_cited,
+    quotes_found,
     run_eval,
     summary_markdown,
     write_results,
 )
 from credit_agreement_rag.judging import JUDGE_PROMPT, ClaudeJudge, FakeJudge, JudgeError
-from credit_agreement_rag.models import Chunk, Verdict
+from credit_agreement_rag.models import Chunk, ScoredChunk, Verdict
 from credit_agreement_rag.store import NumpyVectorStore
 
 CHUNKS = {
@@ -98,14 +100,14 @@ def _chunk(cid: str, text: str) -> Chunk:
     )
 
 
-async def _run(repeats: int = 1):
+async def _run(repeats: int = 1, questions: list[EvalQuestion] = QUESTIONS):
     embedder = HashEmbedder()
     store = NumpyVectorStore()
     chunks = [_chunk(cid, text) for cid, text in CHUNKS.items()]
     await store.add(chunks, await embedder.embed_documents([c.embed_text for c in chunks]))
     judge = FakeJudge()
     run = await run_eval(
-        QUESTIONS,
+        questions,
         embedder=embedder,
         store=store,
         answerer=FakeAnswerer(ANSWERS, model="claude-opus-5-5"),
@@ -141,6 +143,42 @@ async def test_scores_per_question() -> None:
     assert rows["Q03"].not_in_documents is True
     assert sorted(judge.calls) == sorted(q.question for q in QUESTIONS)
     assert all(r.run == 1 and r.judge_reason == "fake judge" for r in run.rows)
+
+
+def _hits(*chunks: tuple[str, str]) -> list[ScoredChunk]:
+    return [ScoredChunk(chunk=_chunk(cid, text), score=1.0) for cid, text in chunks]
+
+
+def _question(**changes: Any) -> EvalQuestion:
+    return QUESTIONS[0].model_copy(update=changes)
+
+
+def test_a_filing_counts_only_when_all_its_quotes_are_in_its_own_chunks() -> None:
+    q = _question(evidence={"a10": ["12.00% per annum", "plus 2.00%"]}, expected_doc_ids=["a10"])
+    margin, increase = ("a10:00001", "12.00% per annum"), ("a10:00007", "plus 2.00% as PIK")
+    assert quotes_found(q, _hits(margin, increase))
+    assert not quotes_found(q, _hits(margin))
+    assert not quotes_found(q, _hits(margin, ("a15:00007", "plus 2.00% as PIK")))
+    assert not quotes_found(q, [])
+
+
+def test_one_filing_is_enough_unless_every_filing_is_needed() -> None:
+    evidence = {"a07": ["shall not be tested"], "a08": ["Not Tested"]}
+    either = _question(evidence=evidence, expected_doc_ids=["a07", "a08"])
+    both = _question(evidence=evidence, expected_doc_ids=["a07", "a08"], sources_needed="all")
+    a07, a08 = ("a07:00001", "shall not be tested until May 20"), ("a08:00002", "Not Tested")
+    assert quotes_found(either, _hits(a08)) and expected_docs_cited(either, _hits(a08))
+    assert not quotes_found(both, _hits(a08)) and not expected_docs_cited(both, _hits(a08))
+    assert quotes_found(both, _hits(a07, a08)) and expected_docs_cited(both, _hits(a07, a08))
+    assert not expected_docs_cited(either, _hits(("a01:00001", "Not Tested")))
+
+
+async def test_absence_as_the_answer_is_graded_by_the_judge_alone() -> None:
+    question = _question(
+        id="Q90", answer="None.", answer_type="not_in_docs", absence_is_the_answer=True
+    )
+    run, _ = await _run(questions=[question])
+    assert set(run.rows[0].scores) == {"correctness"}
 
 
 async def test_repeats_rerun_every_case() -> None:

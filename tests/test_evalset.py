@@ -1,16 +1,18 @@
-"""The committed eval set matches the workbook and the manifest."""
+"""The committed eval set matches its source copy and the manifest."""
 
+import json
+import re
 from collections import Counter
 from pathlib import Path
 
 import pytest
 
-from credit_agreement_rag.corpus import load_manifest
+from credit_agreement_rag.corpus import load_manifest, sha256_file
 from credit_agreement_rag.evalset import (
-    convert_workbook,
-    doc_id_for,
-    expected_doc_ids,
+    DEFAULT_CASES,
+    convert_cases,
     load_questions,
+    write_questions,
 )
 
 QUESTIONS = Path("evals/questions.jsonl")
@@ -21,55 +23,77 @@ def questions():
     return load_questions(QUESTIONS)
 
 
-def test_36_questions_with_expected_splits(questions) -> None:
-    assert len(questions) == 36
-    assert [q.id for q in questions] == [f"Q{i:02d}" for i in range(1, 37)]
-    assert Counter(q.difficulty for q in questions) == {"EASY": 13, "MEDIUM": 8, "HARD": 15}
+def test_91_questions_with_expected_splits(questions) -> None:
+    assert [q.id for q in questions] == [f"Q{i:02d}" for i in range(1, 92)]
+    assert Counter(q.difficulty for q in questions) == {"EASY": 18, "MEDIUM": 27, "HARD": 46}
     assert Counter(q.answer_type for q in questions) == {
-        "static": 20,
-        "changed": 13,
-        "not_in_docs": 3,
+        "static": 51,
+        "changed": 31,
+        "not_in_docs": 9,
     }
 
 
+def test_source_copy_matches_the_recorded_hash() -> None:
+    recorded = DEFAULT_CASES.with_name("SOURCE.md").read_text(encoding="utf-8")
+    assert re.findall(r"^- sha256: `([0-9a-f]{64})`$", recorded, re.M) == [
+        sha256_file(DEFAULT_CASES)
+    ]
+
+
+def test_committed_jsonl_is_what_the_source_converts_to(tmp_path: Path) -> None:
+    write_questions(convert_cases(), tmp_path / "questions.jsonl")
+    assert (tmp_path / "questions.jsonl").read_bytes() == QUESTIONS.read_bytes()
+
+
+def test_first_36_questions_are_unchanged_records() -> None:
+    lines = QUESTIONS.read_text(encoding="utf-8").splitlines()[:36]
+    cases = DEFAULT_CASES.read_text(encoding="utf-8").splitlines()[:36]
+    assert [json.loads(line) for line in lines] == [json.loads(c)["original"] for c in cases]
+
+
+def test_source_files_map_to_the_right_manifest_ids(questions) -> None:
+    """Q01 to Q36 name their filings both ways, so they check the lookup by date."""
+    ids = {e.doc_date.isoformat(): e.id for e in load_manifest()}
+    lines = DEFAULT_CASES.read_text(encoding="utf-8").splitlines()[:36]
+    for q, line in zip(questions, lines, strict=False):
+        sources = json.loads(line)["expected_sources"]
+        assert sorted(ids[Path(s).name[:10]] for s in sources) == q.expected_doc_ids, q.id
+
+
 def test_every_expected_doc_id_is_in_the_manifest(questions) -> None:
-    manifest_ids = {e.id for e in load_manifest(Path("corpus/documents.toml"))}
+    manifest_ids = {e.id for e in load_manifest()}
     for q in questions:
         assert set(q.expected_doc_ids) <= manifest_ids, q.id
 
 
-def test_answerable_questions_have_quote_and_docs(questions) -> None:
+def test_answerable_questions_have_quotes_and_docs(questions) -> None:
     answerable = [q for q in questions if q.answerable]
-    assert len(answerable) == 33
+    assert len(answerable) == 82
     assert all(q.verbatim_quote and q.expected_doc_ids for q in answerable)
+    for q in answerable[33:]:
+        assert sorted(q.evidence) == q.expected_doc_ids, q.id
+        assert all(quotes and all(quotes) for quotes in q.evidence.values()), q.id
 
 
-def test_committed_jsonl_matches_workbook(questions) -> None:
-    assert convert_workbook() == questions
+def test_which_questions_need_every_filing_or_accept_an_absence(questions) -> None:
+    assert [q.id for q in questions if q.sources_needed == "all"] == [
+        *("Q38", "Q43", "Q44", "Q50", "Q55", "Q61"),
+        *("Q64", "Q68", "Q69", "Q73", "Q78", "Q85"),
+    ]
+    assert [q.id for q in questions if q.absence_is_the_answer] == ["Q90", "Q91"]
 
 
-def test_hand_overrides(questions) -> None:
+def test_evidence_is_grouped_by_filing(questions) -> None:
     by_id = {q.id: q for q in questions}
-    assert by_id["Q17"].expected_doc_ids == ["a04", "a10", "a15", "a16"]
-    assert {"a10", "a15", "a16"} <= set(by_id["Q26"].expected_doc_ids)
-    assert "base" in by_id["Q29"].expected_doc_ids
-    assert "agency" in by_id["Q32"].expected_doc_ids
-    assert set(by_id["Q33"].expected_doc_ids) == {"waiver", "a16"}
-    assert by_id["Q34"].expected_doc_ids == []
-
-
-def test_static_conformed_copy_accepts_every_version() -> None:
-    cited = "Sixteenth Amendment, Exhibit A (conformed credit agreement, redline)"
-    assert expected_doc_ids("Q99", cited, "static") == ["a03", "a04", "a10", "a15", "a16", "base"]
-    assert expected_doc_ids("Q99", cited, "changed") == ["a16"]
-    assert expected_doc_ids("Q99", "Sixteenth Amendment", "static") == ["a16"]
-
-
-def test_doc_id_for() -> None:
-    assert doc_id_for("(none)") is None
-    assert doc_id_for("Third Amendment, Exhibit A (conformed credit agreement, redline)") == "a03"
-    with pytest.raises(ValueError):
-        doc_id_for("Some other contract")
+    # Either redline proves it. The original agreement's old level is only background.
+    assert by_id["Q37"].evidence == {"a03": ["6.00:1.00"], "a04": ["6.00:1.00"]}
+    # The Fifteenth repeats the Tenth's margin, so the same quotes are looked for in both.
+    assert by_id["Q65"].evidence["a10"] == by_id["Q65"].evidence["a15"]
+    assert len(by_id["Q65"].evidence["a10"]) == 2
+    # The effective date is in one quote; the recital only backs it up.
+    assert len(by_id["Q56"].evidence["a16"]) == 1
+    assert len(by_id["Q43"].evidence) == 8
+    assert by_id["Q01"].evidence == by_id["Q86"].evidence == {}
 
 
 def test_load_subset(questions) -> None:

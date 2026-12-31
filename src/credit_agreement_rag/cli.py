@@ -137,7 +137,7 @@ RESULTS_DIR = Path("evals/results")
 
 
 class EvalCmd(BaseModel):
-    """Run the 36-question eval and write evals/results/. Calls Claude (billed)."""
+    """Run the 91-question eval and write evals/results/. Calls Claude (billed)."""
 
     repeats: int = Field(1, ge=1, description="run every question N times and report means")
     ids: list[str] | None = Field(None, description="only these questions, e.g. Q01,Q23")
