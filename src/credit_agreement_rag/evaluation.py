@@ -55,6 +55,34 @@ def system_answer_text(result: AnswerResult) -> str:
     return text
 
 
+# --- exact-match checks ------------------------------------------------------------------
+
+
+def quotes_found(q: EvalQuestion, chunks: Sequence[ScoredChunk]) -> bool:
+    """True when the chunks hold the quotes that prove the gold answer.
+
+    A filing counts when every quote needed from it is in its own chunks. Then one filing is
+    enough, or all of them are needed, as the question says. A question without evidence has
+    one quote, which may come from any filing.
+    """
+    if not q.evidence:
+        return any(contains(h.chunk.text, q.verbatim_quote) for h in chunks)
+
+    def proves(doc_id: str, quotes: list[str]) -> bool:
+        texts = [h.chunk.text for h in chunks if h.chunk.doc_id == doc_id]
+        return all(any(contains(text, quote) for text in texts) for quote in quotes)
+
+    enough = all if q.sources_needed == "all" else any
+    return enough(proves(doc_id, quotes) for doc_id, quotes in q.evidence.items())
+
+
+def expected_docs_cited(q: EvalQuestion, cited: Sequence[ScoredChunk]) -> bool:
+    """True when a cited chunk is from an expected filing, or one from each if all are needed."""
+    enough = all if q.sources_needed == "all" else any
+    cited_ids = {h.chunk.doc_id for h in cited}
+    return enough(doc_id in cited_ids for doc_id in q.expected_doc_ids)
+
+
 # --- evaluators ------------------------------------------------------------------------
 
 
@@ -80,15 +108,15 @@ class RetrievalAndCitations(Evaluator[EvalQuestion, TaskOutput, None]):
         q, out = ctx.inputs, ctx.output
         answer = out.result.answer
         abstained = bool(answer and answer.not_in_documents)
+        if q.absence_is_the_answer:
+            return {}  # either value of not_in_documents is right; the judge grades the answer
         if not q.answerable:
             return {"abstained_correctly": float(abstained)}
         cited = out.cited_chunks()
         return {
-            "retrieval_hit": float(any(contains(h.chunk.text, q.verbatim_quote) for h in out.hits)),
-            "citation_doc_hit": float(any(h.chunk.doc_id in q.expected_doc_ids for h in cited)),
-            "citation_quote_hit": float(
-                any(contains(h.chunk.text, q.verbatim_quote) for h in cited)
-            ),
+            "retrieval_hit": float(quotes_found(q, out.hits)),
+            "citation_doc_hit": float(expected_docs_cited(q, cited)),
+            "citation_quote_hit": float(quotes_found(q, cited)),
             "false_abstention": float(abstained),
         }
 
@@ -327,8 +355,9 @@ def summary_markdown(run: EvalRun) -> str:
         f"- Estimated cost: ${run.cost_usd:.2f} at ${run.price_input_per_mtok:g} in and "
         f"${run.price_output_per_mtok:g} out per million tokens.",
         "",
-        "Retrieval and citation hits are exact-substring checks on the gold quote, so they are "
-        "a lower bound. Q19's and Q26's quotes are short and can match unrelated chunks.",
+        "Retrieval and citation hits are exact-substring checks on the gold quotes, so they are "
+        "a lower bound. A question that needs several quotes or filings is a hit only when all "
+        "of them are there. Q19's and Q26's quotes are short and can match unrelated chunks.",
         "",
         "## Per question",
         "",

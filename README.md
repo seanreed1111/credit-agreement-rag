@@ -6,7 +6,7 @@ A question-answering system over a real, heavily amended private credit agreemen
 
 Private credit loans are not signed once and left alone. The Quantum Corp term loan used here was signed in August 2021 and amended sixteen times by June 2026, plus waivers and a change of agent. To know what the loan says today, a lender reads the latest "conformed copy": the full agreement with every deleted word struck through and every new word inserted, all in one marked-up document. Older filings still say the old thing.
 
-A plain search-and-answer pipeline can't tell a struck-out interest margin from the current one, or the original maturity date from the extended one. This project builds that plain pipeline on purpose, scores it on 36 questions with known answers, and reports where it fails, so each later version can show a measured improvement instead of a claim.
+A plain search-and-answer pipeline can't tell a struck-out interest margin from the current one, or the original maturity date from the extended one. This project builds that plain pipeline on purpose, scores it on 91 questions with known answers, and reports where it fails, so each later version can show a measured improvement instead of a claim.
 
 ## Tech stack at a glance
 
@@ -19,7 +19,7 @@ A plain search-and-answer pipeline can't tell a struck-out interest margin from 
 | beautifulsoup4 + lxml | 4.15.0 / 6.2.1 | Turns SEC EDGAR HTML exhibits into text blocks |
 | httpx2 | 2.18.1 | Async, rate-limited download of the 19 filings from EDGAR |
 | pydantic / pydantic-settings | 2.14.4 / 2.16.4 | Typed data models, `CRA_*` settings and the `cra` command line |
-| pydantic-evals | 2.83.0 | Runs the 36-question eval and aggregates scores |
+| pydantic-evals | 2.83.0 | Runs the 91-question eval and aggregates scores |
 | ruff / ty / pytest | 0.17.8 / 1.5.0 / 9.2.0 | Lint and format, type checks, tests |
 | gitleaks / zizmor | 8.30.1 / 1.33.1 | Block committed secrets; audit the CI workflow itself |
 | beads (`bd`) | 1.4.0 | One issue per build phase, so `bd ready` shows what's next |
@@ -38,13 +38,17 @@ flowchart LR
 
 - **Index** (once, free): every filing is parsed into text blocks, cut into overlapping 400-word chunks with a `[document | date | section]` header, embedded locally and saved.
 - **Ask**: the question is embedded, the 8 closest chunks are sent to Claude as tagged excerpts, and Claude returns an answer with the chunk ids it relied on, or says the documents don't contain it.
-- **Eval**: the same path runs for all 36 questions; a Claude judge grades each answer against the gold answer, and exact-quote checks score retrieval and citations separately, so a miss can be traced to retrieval or to the answer.
+- **Eval**: the same path runs for all 91 questions; a Claude judge grades each answer against the gold answer, and exact-quote checks score retrieval and citations separately, so a miss can be traced to retrieval or to the answer.
 
 Each stage sits behind a small `typing.Protocol` (`Parser`, `Chunker`, `Embedder`, `VectorStore`, `Answerer`, `Judge`), so v2 can swap one piece and measure the difference.
 
 ## The eval set
 
-`evals/questions.jsonl` holds 36 questions about the loan, each with a gold answer, a difficulty (13 easy, 8 medium, 15 hard), an answer type (20 whose answer never changed, 13 whose answer changed across amendments, 3 the documents can't answer), the source document and section, and a verbatim quote. It is converted from `evals/source/quantum_eval_questions_v2.xlsx` by `scripts/convert_eval_xlsx.py`, which also lists the filings a correct citation may come from.
+`evals/questions.jsonl` holds 91 questions about the loan, and together they cite all 19 filings. Each has a gold answer, a difficulty (18 easy, 27 medium, 46 hard), an answer type (51 whose answer never changed, 31 whose answer changed across amendments, 9 the documents can't answer), the source document and section, and the exact words that prove the answer.
+
+The questions are written and reviewed in [rag-source-datasets](https://github.com/seanreed1111/rag-source-datasets). This repo keeps a copy from one fixed commit, recorded with its hash in [`evals/source/SOURCE.md`](evals/source/SOURCE.md), and `scripts/convert_eval_cases.py` turns it into `evals/questions.jsonl`.
+
+**How retrieval and citations are scored.** For Q01 to Q36, a hit means that one gold quote is in the chunks. Q37 to Q91 name the quotes needed from each filing. A filing counts when all of its quotes are in its own chunks. For 8 questions, such as listing every step of the liquidity covenant, a hit takes several filings at once.
 
 ## Setup
 
@@ -85,10 +89,10 @@ It embeds the question, retrieves the top 8 chunks and sends them to Claude Opus
 
 ### Run the eval
 
-`cra eval` calls Claude for every answer and every grade. A full run is estimated at about $2.60 and 5 minutes at concurrency 4; the report replaces those estimates with measured tokens and cost.
+`cra eval` calls Claude for every answer and every grade. A full run is estimated at about $6.60 and 13 minutes at concurrency 4; the report replaces those estimates with measured tokens and cost.
 
 ```bash
-uv run cra eval                    # all 36 questions
+uv run cra eval                    # all 91 questions
 uv run cra eval --ids Q01,Q23      # a cheap subset while iterating
 uv run cra eval --repeats 3        # every question 3 times, reporting means (3x the cost)
 ```
